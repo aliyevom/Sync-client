@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Card, CardContent, CardHeader } from './ui/card';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { Bot, Copy, Check, Clock, AlertCircle, Users, Brain, ListChecks, FileText, Code2 } from 'lucide-react';
+import { Bot, Copy, Check, Clock, AlertCircle, Users, Brain, ListChecks, Code2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import RAGHighlightedText from './RAGHighlightedText';
 import { Highlight, themes } from 'prism-react-renderer';
@@ -229,12 +229,13 @@ function AIResponse({ response, readerMode = false }) {
           <div className="flex items-center gap-2 flex-wrap min-w-0">
             <AgentIcon className={cn("h-5 w-5", agentColor)} />
             <span className="font-semibold text-sm">
-              {isDocumentEnhanced ? 'Document-Enhanced AI Analysis' : isOriginal ? 'Original AI Analysis' : response.agent || 'AI Analysis'}
+              {isDocumentEnhanced
+                ? (response.agent && response.agent !== 'Speaker Coach' ? response.agent : 'AI Analysis')
+                : isOriginal ? 'Original AI Analysis' : response.agent || 'AI Analysis'}
             </span>
-            {isDocumentEnhanced && response.ragTag && (
+            {isDocumentEnhanced && (response.ragTag || response.ragUsed) && (
               <Badge variant="default" className="text-xs bg-purple-600 hover:bg-purple-700 shadow-md">
-                <FileText className="h-3 w-3 mr-1" />
-                GCS RAG
+                RAG
               </Badge>
             )}
             {isOriginal && (
@@ -301,25 +302,7 @@ function AIResponse({ response, readerMode = false }) {
           </div>
         )}
         
-        {/* RAG Sources Display - Only for document-enhanced analysis */}
-        {isDocumentEnhanced && response.ragSources && response.ragSources.length > 0 && (
-          <div className="mt-4 p-3 bg-purple-950/20 border border-purple-500/30 rounded-lg">
-            <div className="flex items-center gap-2 mb-2">
-              <FileText className="h-4 w-4 text-purple-400" />
-              <span className="text-xs font-medium text-purple-300">Supported by Documents from GCS</span>
-            </div>
-            <div className="space-y-1">
-              {response.ragSources.map((source, idx) => (
-                <div key={idx} className="flex items-center justify-between text-xs">
-                  <span className="text-purple-200 font-mono">{source.filename}</span>
-                  <Badge variant="outline" className="text-xs border-purple-500/50 text-purple-300">
-                    {source.similarity}% match
-                </Badge>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* Filenames and match percentages stay off the analysis card. RAG is marked above. */}
         
       </CardContent>
       

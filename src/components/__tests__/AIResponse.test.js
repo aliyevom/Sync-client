@@ -43,25 +43,25 @@ describe('AIResponse Component - RAG Integration', () => {
   test('renders document-enhanced analysis correctly', () => {
     render(<AIResponse response={mockRAGResponse} />);
     
-    expect(screen.getByText(/Document-Enhanced AI Analysis/i)).toBeInTheDocument();
-    expect(screen.getByText(/GCS RAG/i)).toBeInTheDocument();
+    expect(screen.getByText(/Meeting Analyst/i)).toBeInTheDocument();
+    expect(screen.getByText(/^RAG$/i)).toBeInTheDocument();
     expect(screen.getByText(/This analysis uses document context/i)).toBeInTheDocument();
   });
 
-  test('displays RAG sources when available', () => {
+  test('does not display filenames or match percentages on the analysis card', () => {
     render(<AIResponse response={mockRAGResponse} />);
     
-    expect(screen.getByText(/Supported by Documents from GCS/i)).toBeInTheDocument();
-    expect(screen.getByText(/technical-best-practices.txt/i)).toBeInTheDocument();
-    expect(screen.getByText(/ng-platform-overview.md/i)).toBeInTheDocument();
-    expect(screen.getByText(/78.2% match/i)).toBeInTheDocument();
-    expect(screen.getByText(/72.1% match/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Supported by Documents from GCS/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/technical-best-practices.txt/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ng-platform-overview.md/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/78.2% match/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/72.1% match/i)).not.toBeInTheDocument();
   });
 
-  test('shows document-enhanced banner for RAG responses', () => {
+  test('shows RAG tag for document-enhanced responses', () => {
     render(<AIResponse response={mockRAGResponse} />);
     
-    expect(screen.getByText(/This analysis uses document context from your GCS buckets/i)).toBeInTheDocument();
+    expect(screen.getByText(/^RAG$/i)).toBeInTheDocument();
   });
 
   test('does not show RAG sources for original responses', () => {
