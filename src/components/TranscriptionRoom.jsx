@@ -41,14 +41,19 @@ const CAPTURE_MODES = [
   { id: 'only_interviewer', label: 'Only interviewer/customer' },
   { id: 'coach', label: 'Private coach mode' },
 ];
-const DEFAULT_TRANSCRIPTION_SERVICE = 'speechmatics';
+const DEFAULT_TRANSCRIPTION_SERVICE = 'elevenlabs';
 
 const getServiceLabel = (service) => ({
-  speechmatics: 'Speechmatics',
+  elevenlabs: 'ElevenLabs Scribe',
+  speechmatics: 'ElevenLabs Scribe',
   deepgram: 'Deepgram',
   openai: 'OpenAI',
   google: 'Google Cloud',
 }[service] || 'No provider');
+
+const normalizeSttService = (service) => (
+  !service || service === 'speechmatics' ? DEFAULT_TRANSCRIPTION_SERVICE : service
+);
 
 const isSelfSpeakerId = (id) => String(id || '').toLowerCase() === 'me';
 
@@ -151,7 +156,7 @@ const isEditableShortcutTarget = (target) => {
 };
 
 const TranscriptionRoom = ({ initialService }) => {
-  const defaultService = initialService || DEFAULT_TRANSCRIPTION_SERVICE;
+  const defaultService = normalizeSttService(initialService || DEFAULT_TRANSCRIPTION_SERVICE);
   const [isRecording, setIsRecording] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [aiResponses, setAiResponses] = useState([]);
@@ -1918,7 +1923,7 @@ const TranscriptionRoom = ({ initialService }) => {
             {/* Provider pill */}
             <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/15 text-[11px]">
               {selectedService === 'deepgram' && <span className="h-1.5 w-1.5 rounded-full bg-sky-400 shrink-0" />}
-              {selectedService === 'speechmatics' && <span className="h-1.5 w-1.5 rounded-full bg-fuchsia-400 shrink-0" />}
+              {(selectedService === 'elevenlabs' || selectedService === 'speechmatics') && <span className="h-1.5 w-1.5 rounded-full bg-fuchsia-400 shrink-0" />}
               {selectedService === 'openai'   && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />}
               {selectedService === 'google'   && <span className="h-1.5 w-1.5 rounded-full bg-yellow-400 shrink-0" />}
               {!selectedService               && <span className="h-1.5 w-1.5 rounded-full bg-white/30 shrink-0" />}
