@@ -731,7 +731,6 @@ function Settings({
                       ))}
                     </div>
                   </div>
-                  </div>
 
                   <div className="mt-6 p-4 bg-muted rounded-lg">
                     <div className="flex items-start gap-2">
