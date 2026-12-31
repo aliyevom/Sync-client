@@ -7,7 +7,7 @@ import './RAGHighlightedText.css';
  * Parses [RAG_START] and [RAG_END] tags and highlights RAG-sourced content
  * with a simple blue inline tag style.
  */
-const RAGHighlightedText = ({ text, ragSources = [], className = '' }) => {
+const RAGHighlightedText = ({ text, ragSources: _ragSources = [], className = '' }) => {
   if (!text) return null;
 
   // Parse text and extract RAG-tagged sections
@@ -55,17 +55,14 @@ const RAGHighlightedText = ({ text, ragSources = [], className = '' }) => {
   };
 
   const parts = parseRAGText(text);
-  const sourceInfo = ragSources.length > 0 
-    ? ragSources.map(s => `${s.filename} (${s.similarity}%)`).join(', ')
-    : 'GCS documents';
 
   return (
     <p className={['rag-highlighted-content', className].filter(Boolean).join(' ')}>
       {parts.map((part, index) => {
         if (part.type === 'rag') {
           return (
-            <span key={index} className="rag-inline-tag" title={`[DOC] ${sourceInfo}`}>
-              [DOC] {part.text}
+            <span key={index} className="rag-inline-tag">
+              {part.text}
             </span>
           );
         }

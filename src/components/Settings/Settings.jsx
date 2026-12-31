@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '../ui/button';
+import { Input } from '../ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { 
@@ -16,8 +17,26 @@ import {
   XCircle,
   Mic,
   Monitor,
-  Fingerprint
+  Fingerprint,
+  Scale,
+  Building2,
+  User,
+  Briefcase,
+  AudioWaveform,
+  Users,
+  Folder
 } from 'lucide-react';
+
+function packVisual(id = '') {
+  const key = String(id).toLowerCase();
+  if (key === 'mlbofa') return { icon: Scale, tag: 'Case' };
+  if (key === 'n1') return { icon: Building2, tag: 'Work' };
+  if (key === 'u1') return { icon: User, tag: 'Deal' };
+  if (key === 'u2') return { icon: Briefcase, tag: 'Role' };
+  if (key === 'c1') return { icon: AudioWaveform, tag: 'Voice' };
+  if (key.includes('l1')) return { icon: Users, tag: 'Family' };
+  return { icon: Folder, tag: 'Pack' };
+}
 
 const MEETING_MODES = [
   {
@@ -67,12 +86,50 @@ function Settings({
   const [teamContext, setTeamContext] = useState(null);
   const [documentHealth, setDocumentHealth] = useState(null);
   const [isProcessingDocs, setIsProcessingDocs] = useState(false);
-  const [selectedBucket, setSelectedBucket] = useState(null); // 'n1', 'u1', 'u2', or null for all
+  const [selectedBuckets, setSelectedBuckets] = useState([]); // pack ids; empty = every indexed pack
   const [ragPassword, setRagPassword] = useState('');
   const [ragAuthenticated, setRagAuthenticated] = useState(() => {
     // Check if already authenticated in this session
     return localStorage.getItem('rag_authenticated') === 'true';
   });
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [newDocumentName, setNewDocumentName] = useState('');
+
+  const handleFileChange = (event) => {
+    setSelectedFile(event.target.files[0]);
+  };
+
+  const handleUploadToL1Ftemp = async () => {
+    if (!selectedFile) {
+      alert('Please select a file to upload.');
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('file', selectedFile);
+    formData.append('bucket', 'L1-F_temp');
+    if (newDocumentName) {
+      formData.append('documentName', newDocumentName);
+    }
+
+    try {
+      const response = await fetch(`${serverBaseUrl()}/api/upload-document`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (response.ok) {
+        alert('Document uploaded successfully!');
+        setSelectedFile(null);
+        setNewDocumentName('');
+      } else {
+        alert('Failed to upload document.');
+      }
+    } catch (error) {
+      console.error('Error uploading document:', error);
+      alert('Error uploading document.');
+    }
+  };
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
 
   // Dynamic prompt profiles loaded from Google Cloud
@@ -167,15 +224,32 @@ function Settings({
     try {
       const serverUrl = process.env.REACT_APP_SERVER_URL || 'http://localhost:5002';
       const response = await fetch(`${serverUrl}/api/process-documents`, {
-        method: 'POST'
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(selectedBuckets.length ? { buckets: selectedBuckets } : {})
       });
       const result = await response.json();
       
       if (!response.ok) {
         throw new Error(result.error || 'Failed to process documents');
       }
+
+      let processing = result;
+      if (result.started || result.running) {
+        for (let i = 0; i < 240; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          const healthRes = await fetch(`${serverUrl}/api/document-health`);
+          const health = await healthRes.json();
+          setDocumentHealth(health);
+          processing = health.processing || {};
+          if (!processing.running) break;
+        }
+      }
       
-      alert(`Processed ${result.totalDocuments || 0} documents with ${result.totalChunks || 0} chunks`);
+      if (processing.jobError) {
+        throw new Error(processing.jobError);
+      }
+      alert(processing.jobMessage || `Processed ${processing.totalDocuments || result.totalDocuments || 0} documents with ${processing.totalChunks || result.totalChunks || 0} chunks`);
       await fetchDocumentHealth();
     } catch (error) {
       alert('Error processing documents: ' + error.message);
@@ -241,19 +315,25 @@ function Settings({
     setActiveTab('documents');
   };
 
-  const handleBucketSelect = (bucket) => {
-    setSelectedBucket(bucket);
-    // Use socket ID directly if roomId prop is empty
+  const emitBucketSelection = (next) => {
     const currentRoomId = roomId || socket?.id;
     if (socket && currentRoomId) {
-      console.log(`[CLIENT] Selecting bucket: ${bucket} for room: ${currentRoomId}`);
-      socket.emit('select_document_bucket', { roomId: currentRoomId, bucket });
+      console.log(`[CLIENT] Selecting buckets: ${JSON.stringify(next)} for room: ${currentRoomId}`);
+      socket.emit('select_document_bucket', { roomId: currentRoomId, bucket: next, buckets: next });
     } else {
       console.warn(`[X] [CLIENT] Cannot select bucket: socket=${!!socket}, roomId=${currentRoomId}`);
     }
-    if (bucket === 'c1') {
+    if (next.includes('c1')) {
       handleProfileSelect('c1');
     }
+  };
+
+  const handleBucketToggle = (bucketId) => {
+    const next = selectedBuckets.includes(bucketId)
+      ? selectedBuckets.filter((id) => id !== bucketId)
+      : [...selectedBuckets, bucketId];
+    setSelectedBuckets(next);
+    emitBucketSelection(next);
   };
 
   const handleServiceSelect = (service) => {
@@ -513,54 +593,81 @@ function Settings({
                         Conversation Style
                       </h4>
                       <Button
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         onClick={() => fetchPromptProfiles(true)}
                         disabled={loadingProfiles}
-                        className="h-7 text-xs"
                       >
-                        <RefreshCw className={`h-3 w-3 mr-1 ${loadingProfiles ? 'animate-spin' : ''}`} />
-                        {loadingProfiles ? 'Loading…' : 'Refresh from Cloud'}
+                        <RefreshCw className={loadingProfiles ? "animate-spin mr-2 h-4 w-4" : "mr-2 h-4 w-4"} />
+                        Refresh from Cloud
                       </Button>
                     </div>
                     <p className="text-sm text-muted-foreground mb-3">
-                      Loaded from Google Cloud. The selected style dynamically re-shapes how
-                      AI Analysis, Code Deep Dive, and System Design respond — without changing app code.
+                      Loaded from Google Cloud. The selected style dynamically re-shapes how AI Analysis, Code Deep Dive, and System Design respond — without changing app code.
                     </p>
-                    <div className="grid grid-cols-1 gap-2">
-                      <button
-                        type="button"
+
+                    <div className="space-y-3">
+                      {/* Default (built-in) */}
+                      <Card
+                        className={`cursor-pointer ${activeProfileId === '' ? 'border-primary ring-2 ring-primary/50' : ''}`}
                         onClick={() => handleProfileSelect('')}
-                        className={`w-full p-3 rounded-lg border-2 text-left transition-all ${activeProfileId === '' ? 'border-primary bg-primary/10' : 'border-border hover:border-primary/50'}`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium text-sm">Default (built-in)</span>
-                          {activeProfileId === '' && <Badge variant="default" className="text-xs">Active</Badge>}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-1">Use the app's built-in agent prompts.</p>
-                      </button>
-                      {promptProfiles.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => handleProfileSelect(p.id)}
-                          className={`w-full p-3 rounded-lg border-2 text-left transition-all ${activeProfileId === p.id ? 'border-primary bg-primary/10' : 'border-border hover:border-primary/50'}`}
+                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                          <CardTitle className="text-sm font-medium">
+                            Default (built-in)
+                          </CardTitle>
+                          {activeProfileId === '' && <CheckCircle className="h-4 w-4 text-primary" />}
+                        </CardHeader>
+                        <CardContent>
+                          <p className="text-xs text-muted-foreground">
+                            Use the app's built-in agent prompts.
+                          </p>
+                        </CardContent>
+                      </Card>
+
+                      {/* New Interview Style */}
+                      {promptProfiles.find(p => p.id === 'interview') && (
+                        <Card
+                          className={`cursor-pointer ${activeProfileId === 'interview' ? 'border-primary ring-2 ring-primary/50' : ''}`}
+                          onClick={() => handleProfileSelect('interview')}
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="font-medium text-sm">{p.name || p.id}</span>
-                            {activeProfileId === p.id && <Badge variant="default" className="text-xs">Active</Badge>}
-                          </div>
-                          {p.description && (
-                            <p className="text-xs text-muted-foreground mt-1">{p.description}</p>
-                          )}
-                        </button>
-                      ))}
-                      {!loadingProfiles && promptProfiles.length === 0 && (
-                        <p className="text-xs text-muted-foreground">
-                          No cloud styles found. Add a JSON profile to your prompts bucket, then Refresh.
-                        </p>
+                          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                            <CardTitle className="text-sm font-medium flex items-center gap-2">
+                              Interview (detailed answers)
+                              {activeProfileId === 'interview' && <CheckCircle className="h-4 w-4 text-primary" />}
+                              <Badge variant="outline" className="text-xs ml-2">Active</Badge>
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent>
+                            <p className="text-xs text-muted-foreground">
+                              Optimized for capturing detailed answers during interviews, allowing the system to add notes to L1-F_temp.
+                            </p>
+                          </CardContent>
+                        </Card>
                       )}
+
+                      {promptProfiles.filter(p => p.id !== 'interview').map(profile => (
+                        <Card
+                          key={profile.id}
+                          className={`cursor-pointer ${activeProfileId === profile.id ? 'border-primary ring-2 ring-primary/50' : ''}`}
+                          onClick={() => handleProfileSelect(profile.id)}
+                        >
+                          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                            <CardTitle className="text-sm font-medium flex items-center gap-2">
+                              {profile.name}
+                              {activeProfileId === profile.id && <CheckCircle className="h-4 w-4 text-primary" />}
+                              <Badge variant="outline" className="text-xs ml-2">Active</Badge>
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent>
+                            <p className="text-xs text-muted-foreground">
+                              {profile.description}
+                            </p>
+                          </CardContent>
+                        </Card>
+                      ))}
                     </div>
+                  </div>
                   </div>
 
                   <div className="mt-6 p-4 bg-muted rounded-lg">
@@ -669,22 +776,19 @@ function Settings({
                                 <span className="text-sm text-muted-foreground">Project ID</span>
                                 <span className="text-sm font-mono">{documentHealth.gcs.projectId}</span>
                               </div>
-                              <div className="flex items-center justify-between">
-                                <span className="text-sm text-muted-foreground">Bucket N-1</span>
-                                <span className="text-sm font-mono">{documentHealth.gcs.buckets?.n1}</span>
-                              </div>
-                              <div className="flex items-center justify-between">
-                                <span className="text-sm text-muted-foreground">Bucket U-1</span>
-                                <span className="text-sm font-mono">{documentHealth.gcs.buckets?.u1}</span>
-                              </div>
-                              <div className="flex items-center justify-between">
-                                <span className="text-sm text-muted-foreground">Bucket U-2</span>
-                                <span className="text-sm font-mono">{documentHealth.gcs.buckets?.u2}</span>
-                              </div>
-                              <div className="flex items-center justify-between">
-                                <span className="text-sm text-muted-foreground">Bucket C1</span>
-                                <span className="text-sm font-mono">{documentHealth.gcs.buckets?.c1}</span>
-                              </div>
+                              {(documentHealth.gcs.bucketList?.length
+                                ? documentHealth.gcs.bucketList
+                                : Object.entries(documentHealth.gcs.buckets || {}).map(([id, name]) => ({
+                                    id,
+                                    name,
+                                    label: String(id).toUpperCase()
+                                  }))
+                              ).map((bucket) => (
+                                <div key={bucket.id || bucket.name} className="flex items-center justify-between">
+                                  <span className="text-sm text-muted-foreground">Bucket {bucket.label || bucket.id}</span>
+                                  <span className="text-sm font-mono">{bucket.name}</span>
+                                </div>
+                              ))}
                             </>
                           )}
                         </div>
@@ -694,63 +798,70 @@ function Settings({
                       <div className="p-4 bg-muted rounded-lg">
                         <h4 className="font-medium flex items-center gap-2 mb-3">
                           <FileText className="h-4 w-4" />
-                          Document Source Selection
+                          Knowledge packs
                         </h4>
                         <p className="text-sm text-muted-foreground mb-3">
-                          Choose which document bucket to use for AI analysis. The AI will search only the selected bucket(s) during meetings.
+                          Tap a card to answer from that pack. Select one or several. Live analysis follows the notes, not Speaker Coach.
                         </p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <Button
-                            variant={selectedBucket === null ? "default" : "outline"}
-                            size="sm"
-                            onClick={() => handleBucketSelect(null)}
-                            className="flex flex-col items-center gap-1 h-auto py-3"
-                          >
-                            <span className="font-medium">All</span>
-                            <span className="text-xs opacity-80">N-1 + U-1 + U-2 + C1</span>
-                          </Button>
-                          <Button
-                            variant={selectedBucket === 'n1' ? "default" : "outline"}
-                            size="sm"
-                            onClick={() => handleBucketSelect('n1')}
-                            className="flex flex-col items-center gap-1 h-auto py-3"
-                          >
-                            <span className="font-medium">N-1 Only</span>
-                            <span className="text-xs opacity-80">Bucket N-1</span>
-                          </Button>
-                          <Button
-                            variant={selectedBucket === 'u1' ? "default" : "outline"}
-                            size="sm"
-                            onClick={() => handleBucketSelect('u1')}
-                            className="flex flex-col items-center gap-1 h-auto py-3"
-                          >
-                            <span className="font-medium">U-1 Only</span>
-                            <span className="text-xs opacity-80">Bucket U-1</span>
-                          </Button>
-                          <Button
-                            variant={selectedBucket === 'u2' ? "default" : "outline"}
-                            size="sm"
-                            onClick={() => handleBucketSelect('u2')}
-                            className="flex flex-col items-center gap-1 h-auto py-3"
-                          >
-                            <span className="font-medium">U-2 Only</span>
-                            <span className="text-xs opacity-80">Bucket U-2</span>
-                          </Button>
-                          <Button
-                            variant={selectedBucket === 'c1' ? "default" : "outline"}
-                            size="sm"
-                            onClick={() => handleBucketSelect('c1')}
-                            className="flex flex-col items-center gap-1 h-auto py-3"
-                          >
-                            <span className="font-medium">C1</span>
-                            <span className="text-xs opacity-80">Interview pack</span>
-                          </Button>
+                        <div className="grid grid-cols-2 gap-3">
+                          {(documentHealth.gcs?.bucketList || []).map((bucket) => {
+                            const checked = selectedBuckets.includes(bucket.id);
+                            const visual = packVisual(bucket.id);
+                            const Icon = visual.icon;
+                            return (
+                              <button
+                                key={bucket.id}
+                                type="button"
+                                onClick={() => handleBucketToggle(bucket.id)}
+                                className={`text-left rounded-2xl border p-3 transition-all active:scale-[0.97] ${
+                                  checked
+                                    ? 'border-fuchsia-400/80 bg-fuchsia-500/15 shadow-lg shadow-fuchsia-500/10'
+                                    : 'border-border bg-background hover:bg-muted/50'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <Icon className={`h-5 w-5 ${checked ? 'text-fuchsia-300' : 'text-muted-foreground'}`} />
+                                  <span className={`h-5 w-5 rounded-full border ${checked ? 'border-fuchsia-300 bg-fuchsia-400' : 'border-muted-foreground/40'}`} />
+                                </div>
+                                <div className="mt-3 font-semibold">{bucket.label}</div>
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  <Badge variant="outline" className="text-[10px]">{visual.tag}</Badge>
+                                  {checked && <Badge className="text-[10px] bg-fuchsia-600">Live</Badge>}
+                                </div>
+                                <div className="mt-2 font-mono text-[11px] text-muted-foreground truncate">{bucket.name}</div>
+                              </button>
+                            );
+                          })}
                         </div>
-                        {selectedBucket !== null && (
-                          <p className="text-xs text-muted-foreground mt-2">
-                            Currently searching: <strong>{selectedBucket === 'n1' ? 'Bucket N-1' : selectedBucket === 'u1' ? 'Bucket U-1' : selectedBucket === 'u2' ? 'Bucket U-2' : selectedBucket === 'c1' ? 'Bucket C1' : 'All Buckets'}</strong>
-                          </p>
+                        {selectedBuckets.includes('L1-F_temp') && (
+                          <div className="mt-4 p-3 border rounded-lg bg-background">
+                            <h5 className="font-medium mb-2">Upload to L1-F_temp</h5>
+                            <input
+                              type="file"
+                              className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary/20 file:text-primary-foreground hover:file:bg-primary/30"
+                              onChange={handleFileChange}
+                            />
+                            <Input
+                              type="text"
+                              placeholder="Optional: Enter a name for the document"
+                              value={newDocumentName}
+                              onChange={(e) => setNewDocumentName(e.target.value)}
+                              className="mt-2"
+                            />
+                            <Button
+                              onClick={handleUploadToL1Ftemp}
+                              disabled={!selectedFile}
+                              className="mt-2 w-full"
+                            >
+                              Upload Document
+                            </Button>
+                          </div>
                         )}
+                        <p className="text-xs text-muted-foreground mt-2">
+                          {selectedBuckets.length
+                            ? <>Currently answering from: <strong>{selectedBuckets.join(' + ')}</strong></>
+                            : 'None selected — Speaker Coach across every indexed pack.'}
+                        </p>
                       </div>
 
                       {/* Embeddings Status */}
