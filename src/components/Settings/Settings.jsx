@@ -85,6 +85,7 @@ function Settings({
   const [activeTab, setActiveTab] = useState('provider');
   const [teamContext, setTeamContext] = useState(null);
   const [documentHealth, setDocumentHealth] = useState(null);
+  const [stackHealth, setStackHealth] = useState(null);
   const [isProcessingDocs, setIsProcessingDocs] = useState(false);
   const [selectedBuckets, setSelectedBuckets] = useState([]); // pack ids; empty = every indexed pack
   const [ragPassword, setRagPassword] = useState('');
@@ -205,7 +206,19 @@ function Settings({
     if (activeTab === 'documents') {
       fetchDocumentHealth();
     }
-  }, [socket, roomId, activeTab]);
+    if (activeTab === 'provider' || isOpen) {
+      fetchStackHealth();
+    }
+  }, [socket, roomId, activeTab, isOpen]);
+
+  const fetchStackHealth = async () => {
+    try {
+      const res = await fetch(`${serverBaseUrl()}/api/ai-health`);
+      setStackHealth(await res.json());
+    } catch (error) {
+      console.error('Error fetching AI stack:', error);
+    }
+  };
 
   const fetchDocumentHealth = async () => {
     try {
@@ -337,9 +350,15 @@ function Settings({
   };
 
   const handleServiceSelect = (service) => {
-    setSelectedService(service);
+    setSelectedService(service === 'speechmatics' ? 'elevenlabs' : service);
     setCurrentStep('recording');
   };
+
+  useEffect(() => {
+    if (selectedService === 'speechmatics') {
+      setSelectedService('elevenlabs');
+    }
+  }, [selectedService, setSelectedService]);
 
   const handleAgentSelect = (agentId) => {
     if (onAgentChange) {
@@ -471,21 +490,38 @@ function Settings({
                     <button
                       className={`
                         relative p-6 rounded-lg border-2 transition-all
-                        ${selectedService === 'speechmatics' 
+                        ${selectedService === 'elevenlabs' || selectedService === 'speechmatics'
                           ? 'border-primary bg-primary/10' 
                           : 'border-border hover:border-primary/50'}
                         ${currentStep === 'transcribing' ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
                       `}
-                      onClick={() => handleServiceSelect('speechmatics')}
+                      onClick={() => handleServiceSelect('elevenlabs')}
                       disabled={currentStep === 'transcribing'}
                     >
-                      <Badge className="absolute top-2 right-2" variant="secondary">Known speaker</Badge>
+                      <Badge className="absolute top-2 right-2" variant="secondary">Default</Badge>
                       <div className="w-full h-20 mb-2 flex items-center justify-center">
-                        <Fingerprint className="h-12 w-12 text-fuchsia-300" />
+                        <AudioWaveform className="h-12 w-12 text-fuchsia-300" />
+                      </div>
+                      <p className="text-sm font-medium">ElevenLabs Scribe</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        scribe_v3_live · Claude Sonnet 5.6
+                      </p>
+                    </button>
+
+                    <button
+                      className={`
+                        relative p-6 rounded-lg border-2 transition-all
+                        border-border opacity-60 cursor-not-allowed
+                      `}
+                      disabled
+                    >
+                      <Badge className="absolute top-2 right-2" variant="outline">Retired</Badge>
+                      <div className="w-full h-20 mb-2 flex items-center justify-center">
+                        <Fingerprint className="h-12 w-12 text-muted-foreground" />
                       </div>
                       <p className="text-sm font-medium">Speechmatics</p>
                       <p className="text-xs text-muted-foreground mt-1">
-                        Realtime • Speaker ID • Default
+                        Replaced by ElevenLabs
                       </p>
                     </button>
 
@@ -529,6 +565,33 @@ function Settings({
                         Low latency • High accuracy • Diarization
                       </p>
                     </button>
+                  </div>
+
+                  <div className="mt-6 p-4 bg-muted rounded-lg space-y-2">
+                    <h4 className="font-medium flex items-center gap-2">
+                      <Brain className="h-4 w-4" />
+                      Live stack
+                    </h4>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">Speech-to-text</span>
+                      <span className="font-mono">{stackHealth?.stt?.model || 'scribe_v3_live'}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">Live / RAG</span>
+                      <span className="font-mono">{stackHealth?.models?.live || 'anthropic/claude-sonnet-5.6'}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">Coach</span>
+                      <span className="font-mono">{stackHealth?.models?.coach || 'google/gemini-helium'}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">Code / design</span>
+                      <span className="font-mono">{stackHealth?.models?.code || 'openai/gpt-6.3-astra'}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">Analysis</span>
+                      <span className="font-mono">{stackHealth?.models?.analysis || 'openai/gpt-6.2-sol'}</span>
+                    </div>
                   </div>
 
                   {currentStep === 'transcribing' && (
